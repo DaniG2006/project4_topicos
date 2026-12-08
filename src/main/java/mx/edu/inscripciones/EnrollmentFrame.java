@@ -1,0 +1,832 @@
+package mx.edu.inscripciones;
+
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Desktop;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
+import java.awt.event.ActionEvent;
+import java.io.File;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.sql.SQLException;
+import java.text.NumberFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
+import javax.swing.JFileChooser;
+import javax.swing.JComboBox;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JSpinner;
+import javax.swing.JTabbedPane;
+import javax.swing.JTable;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
+import javax.swing.SpinnerNumberModel;
+import javax.swing.filechooser.FileNameExtensionFilter;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.plaf.basic.BasicButtonUI;
+import javax.swing.plaf.basic.BasicTabbedPaneUI;
+
+public final class EnrollmentFrame extends JFrame {
+    private static final Color BLACK = new Color(24, 24, 24);
+    private static final Color DARK_GRAY = new Color(65, 65, 65);
+    private static final Color MID_GRAY = new Color(125, 125, 125);
+    private static final Color LINE_GRAY = new Color(215, 215, 215);
+    private static final Color LIGHT_GRAY = new Color(242, 242, 242);
+    private static final Color WHITE = Color.WHITE;
+    private static final Font BODY_FONT = new Font("Segoe UI", Font.PLAIN, 14);
+    private static final Font LABEL_FONT = new Font("Segoe UI", Font.BOLD, 13);
+    private static final Font TITLE_FONT = new Font("Segoe UI", Font.BOLD, 24);
+    private static final String[] LEVELS = {"Primaria", "Secundaria", "Preparatoria"};
+    private static final NumberFormat CURRENCY =
+            NumberFormat.getCurrencyInstance(Locale.forLanguageTag("es-MX"));
+
+    private final EnrollmentRepository repository = new EnrollmentRepository();
+    private final JTextField studentName = new JTextField(22);
+    private final JComboBox<String> level = new JComboBox<>(LEVELS);
+    private final JComboBox<Integer> grade = new JComboBox<>();
+    private final JSpinner age = new JSpinner(new SpinnerNumberModel(6, 1, 100, 1));
+    private final JTextField enrollmentNumber = new JTextField(22);
+    private final JTextField address = new JTextField(22);
+    private final JTextField guardianName = new JTextField(22);
+    private final JTextField guardianPhone = new JTextField(22);
+    private final JTextField guardianRfc = new JTextField(22);
+    private final JComboBox<String> extracurricular = new JComboBox<>(
+            new String[]{"Seleccionar...", "Ajedrez", "Fútbol", "Otra actividad"});
+    private final JTextField secondaryWorkshop = new JTextField(22);
+    private final JSpinner scholarship = new JSpinner(
+            new SpinnerNumberModel(0.0, 0.0, 100.0, 5.0));
+    private final JLabel feeLabel = new JLabel();
+    private final JLabel revenueLabel = new JLabel("Ingresos acumulados: ...");
+    private final JTextField searchNumber = new JTextField(14);
+    private final JComboBox<String> groupLevel = new JComboBox<>(
+            new String[]{"Todos los niveles", "Primaria", "Secundaria", "Preparatoria"});
+    private final JComboBox<String> groupGrade = new JComboBox<>();
+    private final DefaultTableModel tableModel = new DefaultTableModel(
+            new Object[]{"Matrícula", "Alumno", "Nivel", "Grado", "Inscripción"}, 0) {
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            return false;
+        }
+    };
+    private final JTable table = new JTable(tableModel);
+    private final JTabbedPane tabs = new JTabbedPane();
+    private final JButton saveButton = new JButton("Guardar inscripción");
+    private List<Enrollment> visibleEnrollments = List.of();
+    private int selectedId = -1;
+
+    public EnrollmentFrame() {
+        super("Sistema de inscripciones escolares");
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setMinimumSize(new Dimension(900, 650));
+        setSize(1120, 780);
+        setLocationRelativeTo(null);
+        getContentPane().setBackground(LIGHT_GRAY);
+
+        JPanel header = new JPanel(new BorderLayout(16, 0));
+        header.setBackground(BLACK);
+        header.setBorder(BorderFactory.createEmptyBorder(18, 26, 18, 26));
+        JPanel titleBlock = new JPanel();
+        titleBlock.setOpaque(false);
+        titleBlock.setLayout(new BoxLayout(titleBlock, BoxLayout.Y_AXIS));
+        JLabel title = new JLabel("Inscripciones escolares");
+        title.setFont(TITLE_FONT);
+        title.setForeground(WHITE);
+        JLabel subtitle = new JLabel("Administración de alumnos y registros");
+        subtitle.setFont(BODY_FONT);
+        subtitle.setForeground(new Color(220, 220, 220));
+        titleBlock.add(title);
+        titleBlock.add(Box.createVerticalStrut(3));
+        titleBlock.add(subtitle);
+        JPanel revenueCard = new JPanel();
+        revenueCard.setBackground(DARK_GRAY);
+        revenueCard.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 14));
+        revenueLabel.setForeground(WHITE);
+        revenueLabel.setFont(LABEL_FONT);
+        revenueCard.add(revenueLabel);
+        header.add(titleBlock, BorderLayout.CENTER);
+        header.add(revenueCard, BorderLayout.EAST);
+        add(header, BorderLayout.NORTH);
+
+        tabs.setFont(LABEL_FONT);
+        tabs.setBackground(LIGHT_GRAY);
+        tabs.setForeground(DARK_GRAY);
+        tabs.setUI(new BasicTabbedPaneUI() {
+            @Override
+            protected void installDefaults() {
+                super.installDefaults();
+                focus = BLACK;
+                lightHighlight = WHITE;
+                highlight = WHITE;
+                shadow = LINE_GRAY;
+                darkShadow = LINE_GRAY;
+            }
+
+            @Override
+            protected void paintTabBackground(
+                    Graphics graphics, int tabPlacement, int tabIndex,
+                    int x, int y, int width, int height, boolean selected) {
+                graphics.setColor(selected ? WHITE : LIGHT_GRAY);
+                graphics.fillRect(x, y, width, height);
+            }
+        });
+        tabs.setBorder(BorderFactory.createEmptyBorder(10, 20, 0, 20));
+        tabs.addTab("  Nueva inscripción  ", createEnrollmentPanel());
+        tabs.addTab("  Consultar alumnos  ", createQueriesPanel());
+        add(tabs, BorderLayout.CENTER);
+
+        level.addActionListener(event -> updateGradeOptions());
+        grade.addActionListener(event -> updateFeeLabel());
+        scholarship.addChangeListener(event -> updateFeeLabel());
+        groupLevel.addActionListener(event -> updateGroupGradeOptions());
+        updateGradeOptions();
+        updateGroupGradeOptions();
+        styleComponentTree(getContentPane());
+        refreshData();
+    }
+
+    private JPanel createEnrollmentPanel() {
+        JPanel panel = new JPanel(new BorderLayout(0, 12));
+        panel.setBackground(LIGHT_GRAY);
+        panel.setBorder(BorderFactory.createEmptyBorder(18, 24, 18, 24));
+
+        JPanel formContent = new JPanel();
+        formContent.setBackground(LIGHT_GRAY);
+        formContent.setLayout(new BoxLayout(formContent, BoxLayout.Y_AXIS));
+        formContent.add(createFormSection(
+                "01  Datos del alumno",
+                "Información escolar y de contacto del estudiante.",
+                new String[]{"Nombre completo", "Matrícula", "Nivel escolar",
+                        "Grado", "Edad", "Dirección"},
+                studentName, enrollmentNumber, level, grade, age, address));
+        formContent.add(Box.createVerticalStrut(12));
+        formContent.add(createFormSection(
+                "02  Padre o tutor",
+                "Datos de contacto de la persona responsable.",
+                new String[]{"Nombre del padre o tutor", "Teléfono", "RFC"},
+                guardianName, guardianPhone, guardianRfc));
+        formContent.add(Box.createVerticalStrut(12));
+        formContent.add(createFormSection(
+                "03  Actividades y pago",
+                "Completa solo los datos correspondientes al nivel escolar.",
+                new String[]{"Actividad extraescolar · preparatoria",
+                        "Taller · secundaria (opcional)", "Beca o descuento (%)", "Monto de inscripción"},
+                extracurricular, secondaryWorkshop, scholarship, feeLabel));
+        JScrollPane formScroll = new JScrollPane(formContent);
+        formScroll.setBorder(BorderFactory.createEmptyBorder());
+        formScroll.getViewport().setBackground(LIGHT_GRAY);
+        formScroll.getVerticalScrollBar().setUnitIncrement(18);
+
+        JPanel buttons = new JPanel(new BorderLayout());
+        buttons.setBackground(LIGHT_GRAY);
+        buttons.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, LINE_GRAY),
+                BorderFactory.createEmptyBorder(12, 0, 0, 0)));
+        JButton clearButton = new JButton("Limpiar / nuevo");
+        clearButton.addActionListener(event -> clearForm());
+        saveButton.addActionListener(this::saveEnrollment);
+        styleButton(clearButton, false);
+        styleButton(saveButton, true);
+        buttons.add(clearButton, BorderLayout.WEST);
+        buttons.add(saveButton, BorderLayout.EAST);
+
+        panel.add(formScroll, BorderLayout.CENTER);
+        panel.add(buttons, BorderLayout.SOUTH);
+        return panel;
+    }
+
+    private JPanel createQueriesPanel() {
+        JPanel panel = new JPanel(new BorderLayout(0, 14));
+        panel.setBackground(LIGHT_GRAY);
+        panel.setBorder(BorderFactory.createEmptyBorder(20, 24, 20, 24));
+
+        JPanel top = new JPanel();
+        top.setOpaque(false);
+        top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
+        JLabel heading = new JLabel("Consulta de alumnos");
+        heading.setFont(new Font("Segoe UI", Font.BOLD, 20));
+        heading.setForeground(BLACK);
+        JLabel helper = new JLabel("Busca por matrícula o filtra los registros por grupo.");
+        helper.setForeground(MID_GRAY);
+        top.add(heading);
+        top.add(Box.createVerticalStrut(4));
+        top.add(helper);
+        top.add(Box.createVerticalStrut(14));
+
+        JPanel filters = new JPanel(new FlowLayout(FlowLayout.LEADING, 12, 0));
+        filters.setOpaque(false);
+        JPanel searchCard = filterCard("Búsqueda individual");
+        searchCard.add(new JLabel("Matrícula"));
+        searchNumber.setColumns(13);
+        searchCard.add(searchNumber);
+        JButton searchButton = new JButton("Buscar");
+        searchButton.addActionListener(event -> searchByNumber());
+        styleButton(searchButton, true);
+        searchCard.add(searchButton);
+        JPanel groupCard = filterCard("Filtro por grupo");
+        groupCard.add(groupLevel);
+        groupCard.add(groupGrade);
+        JButton filterButton = new JButton("Listar grupo");
+        filterButton.addActionListener(event -> filterByGroup());
+        styleButton(filterButton, true);
+        groupCard.add(filterButton);
+        JButton allButton = new JButton("Mostrar todos");
+        allButton.addActionListener(event -> {
+            searchNumber.setText("");
+            groupLevel.setSelectedIndex(0);
+            reloadTable(repository::findAll);
+        });
+        styleButton(allButton, false);
+        groupCard.add(allButton);
+        filters.add(searchCard);
+        filters.add(groupCard);
+        top.add(filters);
+
+        table.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
+        table.setAutoCreateRowSorter(true);
+        table.setRowHeight(34);
+        table.setShowVerticalLines(false);
+        table.setShowHorizontalLines(true);
+        table.setGridColor(LINE_GRAY);
+        table.setSelectionBackground(new Color(225, 225, 225));
+        table.setSelectionForeground(BLACK);
+        table.setFillsViewportHeight(true);
+        table.getTableHeader().setReorderingAllowed(false);
+        table.getTableHeader().setPreferredSize(new Dimension(0, 38));
+        JScrollPane tableScroll = new JScrollPane(table);
+        tableScroll.setBorder(BorderFactory.createLineBorder(LINE_GRAY));
+
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.TRAILING));
+        actions.setOpaque(false);
+        JButton editButton = new JButton("Editar seleccionado");
+        JButton consultButton = new JButton("Consultar / imprimir ficha");
+        JButton deleteButton = new JButton("Eliminar seleccionado");
+        editButton.addActionListener(event -> editSelected());
+        consultButton.addActionListener(event -> consultSelected());
+        deleteButton.addActionListener(event -> deleteSelected());
+        styleButton(editButton, false);
+        styleButton(consultButton, false);
+        styleButton(deleteButton, true);
+        actions.add(editButton);
+        actions.add(consultButton);
+        actions.add(deleteButton);
+
+        panel.add(top, BorderLayout.NORTH);
+        panel.add(tableScroll, BorderLayout.CENTER);
+        panel.add(actions, BorderLayout.SOUTH);
+        return panel;
+    }
+
+    private JPanel createFormSection(
+            String title, String description, String[] labels, Component... fields) {
+        JPanel section = new JPanel(new BorderLayout(0, 10));
+        section.setBackground(WHITE);
+        section.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(LINE_GRAY),
+                BorderFactory.createEmptyBorder(16, 18, 16, 18)));
+        JPanel heading = new JPanel();
+        heading.setBackground(WHITE);
+        heading.setLayout(new BoxLayout(heading, BoxLayout.Y_AXIS));
+        JLabel titleLabel = new JLabel(title);
+        titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 16));
+        titleLabel.setForeground(BLACK);
+        JLabel descriptionLabel = new JLabel(description);
+        descriptionLabel.setFont(BODY_FONT);
+        descriptionLabel.setForeground(MID_GRAY);
+        heading.add(titleLabel);
+        heading.add(Box.createVerticalStrut(3));
+        heading.add(descriptionLabel);
+
+        JPanel grid = new JPanel(new GridBagLayout());
+        grid.setBackground(WHITE);
+        for (int index = 0; index < fields.length; index++) {
+            GridBagConstraints constraints = new GridBagConstraints();
+            constraints.gridx = index % 2;
+            constraints.gridy = index / 2;
+            constraints.weightx = 1;
+            constraints.fill = GridBagConstraints.HORIZONTAL;
+            constraints.anchor = GridBagConstraints.NORTHWEST;
+            constraints.insets = new Insets(4, 0, 8, index % 2 == 0 ? 14 : 0);
+            JLabel fieldLabel = new JLabel(labels[index]);
+            fieldLabel.setFont(LABEL_FONT);
+            fieldLabel.setForeground(DARK_GRAY);
+            JPanel fieldPanel = new JPanel(new BorderLayout(0, 5));
+            fieldPanel.setBackground(WHITE);
+            fieldPanel.add(fieldLabel, BorderLayout.NORTH);
+            fieldPanel.add(fields[index], BorderLayout.CENTER);
+            grid.add(fieldPanel, constraints);
+        }
+        GridBagConstraints filler = new GridBagConstraints();
+        filler.gridx = fields.length % 2;
+        filler.gridy = fields.length / 2;
+        filler.weightx = 1;
+        filler.fill = GridBagConstraints.HORIZONTAL;
+        grid.add(Box.createHorizontalGlue(), filler);
+
+        section.add(heading, BorderLayout.NORTH);
+        section.add(grid, BorderLayout.CENTER);
+        section.setAlignmentX(Component.LEFT_ALIGNMENT);
+        return section;
+    }
+
+    private JPanel filterCard(String title) {
+        JPanel card = new JPanel(new FlowLayout(FlowLayout.LEADING, 8, 10));
+        card.setBackground(WHITE);
+        card.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(LINE_GRAY),
+                BorderFactory.createTitledBorder(title)));
+        return card;
+    }
+
+    private void styleComponentTree(Component component) {
+        if (component instanceof JTextField field) {
+            field.setFont(BODY_FONT);
+            field.setBackground(WHITE);
+            field.setForeground(BLACK);
+            field.setCaretColor(BLACK);
+            field.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(LINE_GRAY),
+                    BorderFactory.createEmptyBorder(7, 9, 7, 9)));
+            field.setPreferredSize(new Dimension(Math.max(150, field.getPreferredSize().width), 38));
+        } else if (component instanceof JComboBox<?> combo) {
+            combo.setFont(BODY_FONT);
+            combo.setBackground(WHITE);
+            combo.setForeground(BLACK);
+            combo.setPreferredSize(new Dimension(Math.max(145, combo.getPreferredSize().width), 38));
+        } else if (component instanceof JSpinner spinner) {
+            spinner.setFont(BODY_FONT);
+            spinner.setBackground(WHITE);
+            spinner.setForeground(BLACK);
+            spinner.setPreferredSize(new Dimension(150, 38));
+        } else if (component instanceof JTable dataTable) {
+            dataTable.setFont(BODY_FONT);
+            dataTable.setBackground(WHITE);
+            dataTable.setForeground(DARK_GRAY);
+            dataTable.getTableHeader().setFont(LABEL_FONT);
+            dataTable.getTableHeader().setBackground(BLACK);
+            dataTable.getTableHeader().setForeground(WHITE);
+        } else if (component == feeLabel) {
+            feeLabel.setFont(LABEL_FONT);
+            feeLabel.setForeground(BLACK);
+        }
+        if (component instanceof java.awt.Container container) {
+            for (Component child : container.getComponents()) {
+                styleComponentTree(child);
+            }
+        }
+    }
+
+    private void styleButton(JButton button, boolean primary) {
+        button.setUI(new BasicButtonUI());
+        button.setFont(LABEL_FONT);
+        button.setFocusPainted(false);
+        button.setRolloverEnabled(true);
+        button.setOpaque(true);
+        button.setContentAreaFilled(true);
+        button.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+        button.setPreferredSize(new Dimension(
+                Math.max(button.getPreferredSize().width + 8, 104), 40));
+        Color normal = primary ? BLACK : WHITE;
+        Color hover = primary ? DARK_GRAY : LIGHT_GRAY;
+        Color pressed = primary ? new Color(90, 90, 90) : new Color(220, 220, 220);
+        Color text = primary ? WHITE : BLACK;
+        button.getModel().addChangeListener(event -> {
+            if (button.getModel().isPressed() && button.getModel().isArmed()) {
+                button.setBackground(pressed);
+                button.setForeground(text);
+                button.setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createLineBorder(MID_GRAY),
+                        BorderFactory.createEmptyBorder(10, 14, 6, 14)));
+            } else if (button.getModel().isRollover()) {
+                button.setBackground(hover);
+                button.setForeground(text);
+                button.setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createLineBorder(primary ? DARK_GRAY : MID_GRAY),
+                        BorderFactory.createEmptyBorder(8, 14, 8, 14)));
+            } else {
+                button.setBackground(normal);
+                button.setForeground(text);
+                button.setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createLineBorder(primary ? BLACK : LINE_GRAY),
+                        BorderFactory.createEmptyBorder(8, 14, 8, 14)));
+            }
+        });
+    }
+
+    private void updateGradeOptions() {
+        String selectedLevel = (String) level.getSelectedItem();
+        int count = "Primaria".equals(selectedLevel) ? 6 : 3;
+        Integer previous = (Integer) grade.getSelectedItem();
+        grade.removeAllItems();
+        for (int current = 1; current <= count; current++) {
+            grade.addItem(current);
+        }
+        if (previous != null && previous <= count) {
+            grade.setSelectedItem(previous);
+        }
+        extracurricular.setEnabled("Preparatoria".equals(selectedLevel));
+        secondaryWorkshop.setEnabled("Secundaria".equals(selectedLevel));
+        updateFeeLabel();
+    }
+
+    private void updateGroupGradeOptions() {
+        String selectedLevel = (String) groupLevel.getSelectedItem();
+        int count = "Primaria".equals(selectedLevel) ? 6 : 3;
+        groupGrade.removeAllItems();
+        groupGrade.addItem("Todos");
+        if (!"Todos los niveles".equals(selectedLevel)) {
+            for (int current = 1; current <= count; current++) {
+                groupGrade.addItem(Integer.toString(current));
+            }
+            groupGrade.setEnabled(true);
+        } else {
+            groupGrade.setEnabled(false);
+        }
+    }
+
+    private void updateFeeLabel() {
+        if (grade.getSelectedItem() == null) {
+            return;
+        }
+        String selectedLevel = (String) level.getSelectedItem();
+        int selectedGrade = (Integer) grade.getSelectedItem();
+        BigDecimal base = Enrollment.feeFor(selectedLevel, selectedGrade);
+        BigDecimal percent = BigDecimal.valueOf((Double) scholarship.getValue());
+        feeLabel.setText(CURRENCY.format(Enrollment.feeAfterScholarship(base, percent))
+                + " (base: " + CURRENCY.format(base) + ")");
+    }
+
+    private void saveEnrollment(ActionEvent event) {
+        try {
+            Enrollment enrollment = readForm();
+            if (selectedId < 0) {
+                repository.insert(enrollment);
+                showMessage("La inscripción se guardó correctamente.", "Registro guardado");
+            } else {
+                Enrollment updated = withId(enrollment, selectedId);
+                repository.update(updated);
+                showMessage("Los datos se actualizaron correctamente.", "Registro actualizado");
+            }
+            clearForm();
+            refreshData();
+        } catch (IllegalArgumentException exception) {
+            showError(exception.getMessage());
+        } catch (SQLException exception) {
+            showDatabaseError(exception);
+        }
+    }
+
+    private Enrollment readForm() {
+        String name = required(studentName, "El nombre del alumno es obligatorio.");
+        String number = required(enrollmentNumber, "La matrícula es obligatoria.");
+        String studentAddress = required(address, "La dirección es obligatoria.");
+        String tutor = required(guardianName, "El nombre del padre o tutor es obligatorio.");
+        String phone = required(guardianPhone, "El teléfono del tutor es obligatorio.");
+        String rfc = required(guardianRfc, "El RFC del tutor es obligatorio.");
+        String selectedLevel = (String) level.getSelectedItem();
+        int selectedGrade = (Integer) grade.getSelectedItem();
+        BigDecimal percent = BigDecimal.valueOf((Double) scholarship.getValue());
+        BigDecimal base = Enrollment.feeFor(selectedLevel, selectedGrade);
+        String activity = null;
+        if ("Preparatoria".equals(selectedLevel)) {
+            activity = (String) extracurricular.getSelectedItem();
+            if (activity == null || "Seleccionar...".equals(activity)) {
+                throw new IllegalArgumentException(
+                        "Selecciona una actividad extraescolar para preparatoria.");
+            }
+        }
+        String workshop = "Secundaria".equals(selectedLevel)
+                ? optional(secondaryWorkshop.getText()) : null;
+
+        return new Enrollment(
+                selectedId,
+                name,
+                selectedLevel,
+                selectedGrade,
+                (Integer) age.getValue(),
+                number,
+                studentAddress,
+                tutor,
+                phone,
+                rfc,
+                activity,
+                workshop,
+                percent,
+                base,
+                Enrollment.feeAfterScholarship(base, percent));
+    }
+
+    private static String required(JTextField field, String message) {
+        String value = field.getText().trim();
+        if (value.isEmpty()) {
+            throw new IllegalArgumentException(message);
+        }
+        return value;
+    }
+
+    private static String optional(String value) {
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static Enrollment withId(Enrollment enrollment, int id) {
+        return new Enrollment(
+                id,
+                enrollment.studentName(),
+                enrollment.level(),
+                enrollment.grade(),
+                enrollment.age(),
+                enrollment.enrollmentNumber(),
+                enrollment.address(),
+                enrollment.guardianName(),
+                enrollment.guardianPhone(),
+                enrollment.guardianRfc(),
+                enrollment.extracurricularActivity(),
+                enrollment.secondaryWorkshop(),
+                enrollment.scholarshipPercent(),
+                enrollment.baseFee(),
+                enrollment.finalFee());
+    }
+
+    private void searchByNumber() {
+        String number = searchNumber.getText().trim();
+        if (number.isEmpty()) {
+            showError("Escribe una matrícula para realizar la búsqueda.");
+            return;
+        }
+        try {
+            Optional<Enrollment> result = repository.findByEnrollmentNumber(number);
+            if (result.isPresent()) {
+                loadTable(List.of(result.get()));
+            } else {
+                loadTable(List.of());
+                showMessage("No se encontró una inscripción con esa matrícula.", "Sin resultados");
+            }
+        } catch (SQLException exception) {
+            showDatabaseError(exception);
+        }
+    }
+
+    private void filterByGroup() {
+        String selectedLevel = (String) groupLevel.getSelectedItem();
+        if ("Todos los niveles".equals(selectedLevel)) {
+            reloadTable(repository::findAll);
+            return;
+        }
+        String gradeText = (String) groupGrade.getSelectedItem();
+        Integer selectedGrade = "Todos".equals(gradeText) ? null : Integer.valueOf(gradeText);
+        reloadTable(() -> repository.findByGroup(selectedLevel, selectedGrade));
+    }
+
+    private void editSelected() {
+        Enrollment enrollment = selectedEnrollment();
+        if (enrollment == null) {
+            return;
+        }
+        selectedId = enrollment.id();
+        studentName.setText(enrollment.studentName());
+        level.setSelectedItem(enrollment.level());
+        grade.setSelectedItem(enrollment.grade());
+        age.setValue(enrollment.age());
+        enrollmentNumber.setText(enrollment.enrollmentNumber());
+        address.setText(enrollment.address());
+        guardianName.setText(enrollment.guardianName());
+        guardianPhone.setText(enrollment.guardianPhone());
+        guardianRfc.setText(enrollment.guardianRfc());
+        extracurricular.setSelectedItem(enrollment.extracurricularActivity() == null
+                ? "Seleccionar..." : enrollment.extracurricularActivity());
+        secondaryWorkshop.setText(enrollment.secondaryWorkshop() == null
+                ? "" : enrollment.secondaryWorkshop());
+        scholarship.setValue(enrollment.scholarshipPercent().doubleValue());
+        saveButton.setText("Guardar cambios");
+        updateFeeLabel();
+        tabs.setSelectedIndex(0);
+    }
+
+    private void consultSelected() {
+        Enrollment enrollment = selectedEnrollment();
+        if (enrollment == null) {
+            return;
+        }
+        JTextArea details = new JTextArea(formatEnrollment(enrollment), 18, 42);
+        details.setEditable(false);
+        int choice = JOptionPane.showOptionDialog(
+                this,
+                new JScrollPane(details),
+                "Guardar ficha para imprimir",
+                JOptionPane.DEFAULT_OPTION,
+                JOptionPane.INFORMATION_MESSAGE,
+                null,
+                new String[]{"Guardar PDF e imprimir", "Cerrar"},
+                "Cerrar");
+        if (choice == 0) {
+            savePdfAndOpen(enrollment);
+        }
+    }
+
+    private void savePdfAndOpen(Enrollment enrollment) {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Guardar ficha de inscripción como PDF");
+        chooser.setFileFilter(new FileNameExtensionFilter("Documento PDF (*.pdf)", "pdf"));
+        String safeNumber = enrollment.enrollmentNumber().replaceAll("[^A-Za-z0-9_-]", "_");
+        chooser.setSelectedFile(new File("Inscripcion-" + safeNumber + ".pdf"));
+        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+
+        File selectedFile = chooser.getSelectedFile();
+        if (!selectedFile.getName().toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+            selectedFile = new File(selectedFile.getParentFile(), selectedFile.getName() + ".pdf");
+        }
+        if (selectedFile.exists()) {
+            int overwrite = JOptionPane.showConfirmDialog(
+                    this,
+                    "El archivo ya existe. ¿Deseas reemplazarlo?",
+                    "Confirmar reemplazo",
+                    JOptionPane.YES_NO_OPTION,
+                    JOptionPane.WARNING_MESSAGE);
+            if (overwrite != JOptionPane.YES_OPTION) {
+                return;
+            }
+        }
+
+        try {
+            EnrollmentPdf.save(enrollment, selectedFile.toPath());
+        } catch (IOException exception) {
+            showError("No se pudo guardar el PDF: " + exception.getMessage());
+            return;
+        }
+
+        if (!Desktop.isDesktopSupported()
+                || !Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
+            showMessage(
+                    "El PDF se guardó en:\n" + selectedFile.getAbsolutePath()
+                            + "\nÁbrelo manualmente para imprimirlo.",
+                    "PDF guardado");
+            return;
+        }
+        try {
+            Desktop.getDesktop().open(selectedFile);
+        } catch (IOException exception) {
+            showError("El PDF se guardó, pero no se pudo abrir automáticamente: "
+                    + selectedFile.getAbsolutePath() + "\n" + exception.getMessage());
+        }
+    }
+
+    private void deleteSelected() {
+        Enrollment enrollment = selectedEnrollment();
+        if (enrollment == null) {
+            return;
+        }
+        int confirmation = JOptionPane.showConfirmDialog(
+                this,
+                "¿Eliminar la inscripción de " + enrollment.studentName() + "?",
+                "Confirmar eliminación",
+                JOptionPane.YES_NO_OPTION);
+        if (confirmation != JOptionPane.YES_OPTION) {
+            return;
+        }
+        try {
+            repository.delete(enrollment.id());
+            if (selectedId == enrollment.id()) {
+                clearForm();
+            }
+            refreshData();
+        } catch (SQLException exception) {
+            showDatabaseError(exception);
+        }
+    }
+
+    private Enrollment selectedEnrollment() {
+        int selectedRow = table.getSelectedRow();
+        if (selectedRow < 0) {
+            showError("Selecciona una inscripción de la tabla.");
+            return null;
+        }
+        int modelRow = table.convertRowIndexToModel(selectedRow);
+        return visibleEnrollments.get(modelRow);
+    }
+
+    private void refreshData() {
+        reloadTable(repository::findAll);
+        try {
+            revenueLabel.setText("Ingresos acumulados: " + CURRENCY.format(repository.totalRevenue()));
+        } catch (SQLException exception) {
+            revenueLabel.setText("Ingresos acumulados: no disponibles");
+            showDatabaseError(exception);
+        }
+    }
+
+    private void reloadTable(SqlQuery query) {
+        try {
+            loadTable(query.run());
+        } catch (SQLException exception) {
+            showDatabaseError(exception);
+        }
+    }
+
+    private void loadTable(List<Enrollment> enrollments) {
+        visibleEnrollments = enrollments;
+        tableModel.setRowCount(0);
+        for (Enrollment enrollment : enrollments) {
+            tableModel.addRow(new Object[]{
+                    enrollment.enrollmentNumber(),
+                    enrollment.studentName(),
+                    enrollment.level(),
+                    enrollment.grade(),
+                    CURRENCY.format(enrollment.finalFee())
+            });
+        }
+    }
+
+    private void clearForm() {
+        selectedId = -1;
+        saveButton.setText("Guardar inscripción");
+        studentName.setText("");
+        level.setSelectedItem("Primaria");
+        grade.setSelectedItem(1);
+        age.setValue(6);
+        enrollmentNumber.setText("");
+        address.setText("");
+        guardianName.setText("");
+        guardianPhone.setText("");
+        guardianRfc.setText("");
+        extracurricular.setSelectedIndex(0);
+        secondaryWorkshop.setText("");
+        scholarship.setValue(0.0);
+        updateFeeLabel();
+    }
+
+    private static String formatEnrollment(Enrollment enrollment) {
+        return """
+                FICHA DE INSCRIPCIÓN
+
+                Matrícula: %s
+                Alumno: %s
+                Nivel: %s
+                Grado: %d
+                Edad: %d
+                Dirección: %s
+
+                Padre o tutor: %s
+                Teléfono: %s
+                RFC: %s
+
+                Actividad extraescolar: %s
+                Taller de secundaria: %s
+                Beca: %s%%
+                Monto base: %s
+                Monto de inscripción: %s
+                """.formatted(
+                enrollment.enrollmentNumber(),
+                enrollment.studentName(),
+                enrollment.level(),
+                enrollment.grade(),
+                enrollment.age(),
+                enrollment.address(),
+                enrollment.guardianName(),
+                enrollment.guardianPhone(),
+                enrollment.guardianRfc(),
+                displayOptional(enrollment.extracurricularActivity()),
+                displayOptional(enrollment.secondaryWorkshop()),
+                enrollment.scholarshipPercent().stripTrailingZeros().toPlainString(),
+                CURRENCY.format(enrollment.baseFee()),
+                CURRENCY.format(enrollment.finalFee()));
+    }
+
+    private static String displayOptional(String value) {
+        return value == null || value.isBlank() ? "No aplica" : value;
+    }
+
+    private void showDatabaseError(SQLException exception) {
+        showError("Error al acceder a MySQL: " + exception.getMessage());
+    }
+
+    private void showError(String message) {
+        JOptionPane.showMessageDialog(this, message, "Error", JOptionPane.ERROR_MESSAGE);
+    }
+
+    private void showMessage(String message, String title) {
+        JOptionPane.showMessageDialog(this, message, title, JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    @FunctionalInterface
+    private interface SqlQuery {
+        List<Enrollment> run() throws SQLException;
+    }
+}
