@@ -19,10 +19,16 @@ public final class Main {
                         "Aviso",
                         JOptionPane.WARNING_MESSAGE);
             }
-            if (!Database.configureAndTest(null)) {
-                return;
-            }
-            new EnrollmentFrame().setVisible(true);
+            showDatabaseLoginFrame();
         });
+    }
+
+    private static void showDatabaseLoginFrame() {
+        new LoginFrame(Main::showApplicationLogin).setVisible(true);
+    }
+
+    private static void showApplicationLogin() {
+        new SystemLoginFrame(user -> new EnrollmentFrame(user, Main::showApplicationLogin)
+                .setVisible(true)).setVisible(true);
     }
 }

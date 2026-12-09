@@ -73,7 +73,7 @@ public final class EnrollmentFrame extends JFrame {
     private final JSpinner scholarship = new JSpinner(
             new SpinnerNumberModel(0.0, 0.0, 100.0, 5.0));
     private final JLabel feeLabel = new JLabel();
-    private final JLabel revenueLabel = new JLabel("Ingresos acumulados: ...");
+    private final JLabel revenueLabel = new JLabel("Pagos recibidos: ...");
     private final JTextField searchNumber = new JTextField(14);
     private final JComboBox<String> groupLevel = new JComboBox<>(
             new String[]{"Todos los niveles", "Primaria", "Secundaria", "Preparatoria"});
@@ -88,11 +88,16 @@ public final class EnrollmentFrame extends JFrame {
     private final JTable table = new JTable(tableModel);
     private final JTabbedPane tabs = new JTabbedPane();
     private final JButton saveButton = new JButton("Guardar inscripción");
+    private final AppUser currentUser;
+    private final AuthService authService = new AuthService(new UserRepository());
+    private final Runnable onLogout;
     private List<Enrollment> visibleEnrollments = List.of();
     private int selectedId = -1;
 
-    public EnrollmentFrame() {
+    public EnrollmentFrame(AppUser currentUser, Runnable onLogout) {
         super("Sistema de inscripciones escolares");
+        this.currentUser = currentUser;
+        this.onLogout = onLogout;
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setMinimumSize(new Dimension(900, 650));
         setSize(1120, 780);
@@ -108,7 +113,8 @@ public final class EnrollmentFrame extends JFrame {
         JLabel title = new JLabel("Inscripciones escolares");
         title.setFont(TITLE_FONT);
         title.setForeground(WHITE);
-        JLabel subtitle = new JLabel("Administración de alumnos y registros");
+        JLabel subtitle = new JLabel("Sesión: " + currentUser.username()
+                + " · " + currentUser.role().label());
         subtitle.setFont(BODY_FONT);
         subtitle.setForeground(new Color(220, 220, 220));
         titleBlock.add(title);
@@ -120,8 +126,24 @@ public final class EnrollmentFrame extends JFrame {
         revenueLabel.setForeground(WHITE);
         revenueLabel.setFont(LABEL_FONT);
         revenueCard.add(revenueLabel);
+        JButton usersButton = new JButton("Administrar usuarios");
+        styleButton(usersButton, false);
+        usersButton.setVisible(currentUser.isAdministrator());
+        usersButton.addActionListener(event ->
+                new UserManagementDialog(this, currentUser, authService).setVisible(true));
+        JButton logoutButton = new JButton("Cerrar sesión");
+        styleButton(logoutButton, false);
+        logoutButton.addActionListener(event -> {
+            dispose();
+            this.onLogout.run();
+        });
+        JPanel headerActions = new JPanel(new FlowLayout(FlowLayout.TRAILING, 10, 0));
+        headerActions.setOpaque(false);
+        headerActions.add(revenueCard);
+        headerActions.add(usersButton);
+        headerActions.add(logoutButton);
         header.add(titleBlock, BorderLayout.CENTER);
-        header.add(revenueCard, BorderLayout.EAST);
+        header.add(headerActions, BorderLayout.EAST);
         add(header, BorderLayout.NORTH);
 
         tabs.setFont(LABEL_FONT);
@@ -149,6 +171,7 @@ public final class EnrollmentFrame extends JFrame {
         tabs.setBorder(BorderFactory.createEmptyBorder(10, 20, 0, 20));
         tabs.addTab("  Nueva inscripción  ", createEnrollmentPanel());
         tabs.addTab("  Consultar alumnos  ", createQueriesPanel());
+        tabs.addTab("  Pagos  ", new PaymentsPanel(currentUser, this::refreshRevenueTotal));
         add(tabs, BorderLayout.CENTER);
 
         level.addActionListener(event -> updateGradeOptions());
@@ -306,9 +329,14 @@ public final class EnrollmentFrame extends JFrame {
         styleButton(editButton, false);
         styleButton(consultButton, false);
         styleButton(deleteButton, true);
+        deleteButton.setVisible(currentUser.isAdministrator());
         actions.add(editButton);
         actions.add(consultButton);
         actions.add(deleteButton);
+        JButton reportButton = new JButton("Exportar lista PDF");
+        reportButton.addActionListener(event -> exportEnrollmentReport());
+        styleButton(reportButton, true);
+        actions.add(reportButton);
 
         panel.add(top, BorderLayout.NORTH);
         panel.add(tableScroll, BorderLayout.CENTER);
@@ -498,29 +526,35 @@ public final class EnrollmentFrame extends JFrame {
         try {
             Enrollment enrollment = readForm();
             if (selectedId < 0) {
-                repository.insert(enrollment);
+                repository.insert(enrollment, currentUser);
                 showMessage("La inscripción se guardó correctamente.", "Registro guardado");
             } else {
                 Enrollment updated = withId(enrollment, selectedId);
-                repository.update(updated);
+                repository.update(updated, currentUser);
                 showMessage("Los datos se actualizaron correctamente.", "Registro actualizado");
             }
             clearForm();
             refreshData();
         } catch (IllegalArgumentException exception) {
             showError(exception.getMessage());
+        } catch (SecurityException exception) {
+            showError(exception.getMessage());
         } catch (SQLException exception) {
-            showDatabaseError(exception);
+            if (exception.getErrorCode() == 1062) {
+                showError("Ya existe una inscripción con esa matrícula.");
+            } else {
+                showDatabaseError(exception);
+            }
         }
     }
 
     private Enrollment readForm() {
-        String name = required(studentName, "El nombre del alumno es obligatorio.");
-        String number = required(enrollmentNumber, "La matrícula es obligatoria.");
-        String studentAddress = required(address, "La dirección es obligatoria.");
-        String tutor = required(guardianName, "El nombre del padre o tutor es obligatorio.");
-        String phone = required(guardianPhone, "El teléfono del tutor es obligatorio.");
-        String rfc = required(guardianRfc, "El RFC del tutor es obligatorio.");
+        String name = EnrollmentValidator.studentName(studentName.getText());
+        String number = EnrollmentValidator.enrollmentNumber(enrollmentNumber.getText());
+        String studentAddress = EnrollmentValidator.address(address.getText());
+        String tutor = EnrollmentValidator.guardianName(guardianName.getText());
+        String phone = EnrollmentValidator.phone(guardianPhone.getText());
+        String rfc = EnrollmentValidator.rfc(guardianRfc.getText());
         String selectedLevel = (String) level.getSelectedItem();
         int selectedGrade = (Integer) grade.getSelectedItem();
         BigDecimal percent = BigDecimal.valueOf((Double) scholarship.getValue());
@@ -552,14 +586,6 @@ public final class EnrollmentFrame extends JFrame {
                 percent,
                 base,
                 Enrollment.feeAfterScholarship(base, percent));
-    }
-
-    private static String required(JTextField field, String message) {
-        String value = field.getText().trim();
-        if (value.isEmpty()) {
-            throw new IllegalArgumentException(message);
-        }
-        return value;
     }
 
     private static String optional(String value) {
@@ -715,6 +741,10 @@ public final class EnrollmentFrame extends JFrame {
     }
 
     private void deleteSelected() {
+        if (!currentUser.isAdministrator()) {
+            showError("Solo un administrador puede eliminar inscripciones.");
+            return;
+        }
         Enrollment enrollment = selectedEnrollment();
         if (enrollment == null) {
             return;
@@ -728,13 +758,46 @@ public final class EnrollmentFrame extends JFrame {
             return;
         }
         try {
-            repository.delete(enrollment.id());
+            repository.delete(enrollment.id(), currentUser);
             if (selectedId == enrollment.id()) {
                 clearForm();
             }
             refreshData();
+        } catch (SecurityException exception) {
+            showError(exception.getMessage());
         } catch (SQLException exception) {
-            showDatabaseError(exception);
+            if (exception.getErrorCode() == 1451) {
+                showError("No se puede eliminar esta inscripción porque ya tiene pagos registrados.");
+            } else {
+                showDatabaseError(exception);
+            }
+        }
+    }
+
+    private void exportEnrollmentReport() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Exportar listado de inscripciones");
+        chooser.setFileFilter(new FileNameExtensionFilter("Documento PDF (*.pdf)", "pdf"));
+        chooser.setSelectedFile(new File("Reporte-inscripciones.pdf"));
+        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File selectedFile = chooser.getSelectedFile();
+        if (!selectedFile.getName().toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+            selectedFile = new File(selectedFile.getParentFile(),
+                    selectedFile.getName() + ".pdf");
+        }
+        if (selectedFile.exists() && JOptionPane.showConfirmDialog(
+                this, "El archivo ya existe. ¿Deseas reemplazarlo?",
+                "Confirmar reemplazo", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+            return;
+        }
+        try {
+            EnrollmentReportPdf.save(visibleEnrollments, selectedFile.toPath());
+            showMessage("El reporte se guardó en:\n" + selectedFile.getAbsolutePath(),
+                    "Reporte guardado");
+        } catch (IOException exception) {
+            showError("No se pudo guardar el reporte: " + exception.getMessage());
         }
     }
 
@@ -750,10 +813,15 @@ public final class EnrollmentFrame extends JFrame {
 
     private void refreshData() {
         reloadTable(repository::findAll);
+        refreshRevenueTotal();
+    }
+
+    private void refreshRevenueTotal() {
         try {
-            revenueLabel.setText("Ingresos acumulados: " + CURRENCY.format(repository.totalRevenue()));
+            revenueLabel.setText("Pagos recibidos: "
+                    + CURRENCY.format(new PaymentRepository().totalPaid()));
         } catch (SQLException exception) {
-            revenueLabel.setText("Ingresos acumulados: no disponibles");
+            revenueLabel.setText("Pagos recibidos: no disponibles");
             showDatabaseError(exception);
         }
     }

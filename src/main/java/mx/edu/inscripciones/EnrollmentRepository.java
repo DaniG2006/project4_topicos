@@ -17,7 +17,7 @@ public final class EnrollmentRepository {
             FROM inscripciones
             """;
 
-    public void insert(Enrollment enrollment) throws SQLException {
+    public void insert(Enrollment enrollment, AppUser actor) throws SQLException {
         String sql = """
                 INSERT INTO inscripciones (
                     nombre_alumno, nivel, grado, edad, matricula, direccion,
@@ -25,14 +25,25 @@ public final class EnrollmentRepository {
                     taller_secundaria, porcentaje_beca, monto_base, monto_inscripcion
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
-        try (Connection connection = Database.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            bindEnrollment(statement, enrollment);
-            statement.executeUpdate();
+        try (Connection connection = Database.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                requireActiveUser(connection, actor);
+                try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                    bindEnrollment(statement, enrollment);
+                    statement.executeUpdate();
+                }
+                connection.commit();
+            } catch (SQLException | RuntimeException exception) {
+                connection.rollback();
+                throw exception;
+            } finally {
+                connection.setAutoCommit(true);
+            }
         }
     }
 
-    public void update(Enrollment enrollment) throws SQLException {
+    public void update(Enrollment enrollment, AppUser actor) throws SQLException {
         String sql = """
                 UPDATE inscripciones SET
                     nombre_alumno = ?, nivel = ?, grado = ?, edad = ?, matricula = ?,
@@ -41,20 +52,91 @@ public final class EnrollmentRepository {
                     monto_base = ?, monto_inscripcion = ?
                 WHERE id = ?
                 """;
-        try (Connection connection = Database.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            bindEnrollment(statement, enrollment);
-            statement.setInt(15, enrollment.id());
-            statement.executeUpdate();
+        try (Connection connection = Database.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                requireActiveUser(connection, actor);
+                try (PreparedStatement lockEnrollment = connection.prepareStatement(
+                        "SELECT id FROM inscripciones WHERE id = ? FOR UPDATE")) {
+                    lockEnrollment.setInt(1, enrollment.id());
+                    try (ResultSet result = lockEnrollment.executeQuery()) {
+                        if (!result.next()) {
+                            throw new SQLException("La inscripción ya no existe.");
+                        }
+                    }
+                }
+                BigDecimal paid;
+                try (PreparedStatement totalPayments = connection.prepareStatement(
+                        "SELECT COALESCE(SUM(monto), 0) FROM pagos WHERE inscripcion_id = ?")) {
+                    totalPayments.setInt(1, enrollment.id());
+                    try (ResultSet result = totalPayments.executeQuery()) {
+                        result.next();
+                        paid = result.getBigDecimal(1);
+                    }
+                }
+                PaymentRules.validateFeeCoversPayments(enrollment.finalFee(), paid);
+                try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                    bindEnrollment(statement, enrollment);
+                    statement.setInt(15, enrollment.id());
+                    statement.executeUpdate();
+                }
+                connection.commit();
+            } catch (SQLException | RuntimeException exception) {
+                connection.rollback();
+                throw exception;
+            } finally {
+                connection.setAutoCommit(true);
+            }
         }
     }
 
-    public void delete(int id) throws SQLException {
-        try (Connection connection = Database.getConnection();
-             PreparedStatement statement =
-                     connection.prepareStatement("DELETE FROM inscripciones WHERE id = ?")) {
-            statement.setInt(1, id);
-            statement.executeUpdate();
+    private static void requireActiveUser(Connection connection, AppUser actor)
+            throws SQLException {
+        if (actor == null) {
+            throw new SecurityException("Inicia sesión antes de modificar inscripciones.");
+        }
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT id FROM usuarios_sistema WHERE id = ? AND activo = TRUE FOR UPDATE")) {
+            statement.setLong(1, actor.id());
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) {
+                    throw new SecurityException("La cuenta está inactiva.");
+                }
+            }
+        }
+    }
+
+    public void delete(int id, AppUser actor) throws SQLException {
+        if (actor == null || !actor.isAdministrator() || !actor.active()) {
+            throw new SecurityException("Solo un administrador activo puede eliminar inscripciones.");
+        }
+        try (Connection connection = Database.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                try (PreparedStatement authorization = connection.prepareStatement(
+                        "SELECT id FROM usuarios_sistema "
+                                + "WHERE id = ? AND rol = 'ADMINISTRADOR' AND activo = TRUE "
+                                + "FOR UPDATE")) {
+                    authorization.setLong(1, actor.id());
+                    try (ResultSet result = authorization.executeQuery()) {
+                        if (!result.next()) {
+                            throw new SecurityException(
+                                    "La cuenta ya no tiene permisos de administrador activos.");
+                        }
+                    }
+                }
+                try (PreparedStatement statement =
+                        connection.prepareStatement("DELETE FROM inscripciones WHERE id = ?")) {
+                    statement.setInt(1, id);
+                    statement.executeUpdate();
+                }
+                connection.commit();
+            } catch (SQLException | RuntimeException exception) {
+                connection.rollback();
+                throw exception;
+            } finally {
+                connection.setAutoCommit(true);
+            }
         }
     }
 
