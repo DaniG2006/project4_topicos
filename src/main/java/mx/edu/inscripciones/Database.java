@@ -26,7 +26,9 @@ public final class Database {
         String user = environment("DB_USER", "");
         String password = environment("DB_PASSWORD", "");
 
-        if (!user.isBlank()) {
+        if (user.isBlank()) {
+            user = "root";
+        } else {
             try {
                 testAndConfigure(url, user, password);
                 return true;

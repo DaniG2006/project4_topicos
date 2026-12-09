@@ -1,0 +1,19 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Ejecutar inscripciones (Maven)",
+            "type": "process",
+            "command": "${env:USERPROFILE}\\.maven\\maven-3.10.2\\bin\\mvn.cmd",
+            "args": [
+                "compile",
+                "exec:java"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": []
+        }
+    ]
+}

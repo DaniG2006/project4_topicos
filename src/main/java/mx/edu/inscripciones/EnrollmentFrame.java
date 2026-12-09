@@ -3,11 +3,11 @@ package mx.edu.inscripciones;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
-import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
@@ -38,6 +38,7 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.filechooser.FileNameExtensionFilter;
+import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.plaf.basic.BasicButtonUI;
 import javax.swing.plaf.basic.BasicTabbedPaneUI;
@@ -268,6 +269,29 @@ public final class EnrollmentFrame extends JFrame {
         table.setFillsViewportHeight(true);
         table.getTableHeader().setReorderingAllowed(false);
         table.getTableHeader().setPreferredSize(new Dimension(0, 38));
+        table.getTableHeader().setDefaultRenderer(new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(
+                    JTable source, Object value, boolean selected, boolean focused,
+                    int row, int column) {
+                JLabel heading = (JLabel) super.getTableCellRendererComponent(
+                        source, value, false, false, row, column);
+                heading.setOpaque(true);
+                heading.setHorizontalAlignment(LEFT);
+                heading.setFont(LABEL_FONT);
+                heading.setForeground(WHITE);
+                heading.setBackground(BLACK);
+                heading.setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createMatteBorder(0, 0, 1, 1, new Color(90, 90, 90)),
+                        BorderFactory.createEmptyBorder(0, 12, 0, 8)));
+                return heading;
+            }
+        });
+        table.getColumnModel().getColumn(0).setPreferredWidth(150);
+        table.getColumnModel().getColumn(1).setPreferredWidth(270);
+        table.getColumnModel().getColumn(2).setPreferredWidth(170);
+        table.getColumnModel().getColumn(3).setPreferredWidth(100);
+        table.getColumnModel().getColumn(4).setPreferredWidth(180);
         JScrollPane tableScroll = new JScrollPane(table);
         tableScroll.setBorder(BorderFactory.createLineBorder(LINE_GRAY));
 
@@ -392,40 +416,39 @@ public final class EnrollmentFrame extends JFrame {
     }
 
     private void styleButton(JButton button, boolean primary) {
-        button.setUI(new BasicButtonUI());
-        button.setFont(LABEL_FONT);
-        button.setFocusPainted(false);
-        button.setRolloverEnabled(true);
-        button.setOpaque(true);
-        button.setContentAreaFilled(true);
-        button.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
-        button.setPreferredSize(new Dimension(
-                Math.max(button.getPreferredSize().width + 8, 104), 40));
         Color normal = primary ? BLACK : WHITE;
         Color hover = primary ? DARK_GRAY : LIGHT_GRAY;
         Color pressed = primary ? new Color(90, 90, 90) : new Color(220, 220, 220);
         Color text = primary ? WHITE : BLACK;
-        button.getModel().addChangeListener(event -> {
-            if (button.getModel().isPressed() && button.getModel().isArmed()) {
-                button.setBackground(pressed);
-                button.setForeground(text);
-                button.setBorder(BorderFactory.createCompoundBorder(
-                        BorderFactory.createLineBorder(MID_GRAY),
-                        BorderFactory.createEmptyBorder(10, 14, 6, 14)));
-            } else if (button.getModel().isRollover()) {
-                button.setBackground(hover);
-                button.setForeground(text);
-                button.setBorder(BorderFactory.createCompoundBorder(
-                        BorderFactory.createLineBorder(primary ? DARK_GRAY : MID_GRAY),
-                        BorderFactory.createEmptyBorder(8, 14, 8, 14)));
-            } else {
-                button.setBackground(normal);
-                button.setForeground(text);
-                button.setBorder(BorderFactory.createCompoundBorder(
-                        BorderFactory.createLineBorder(primary ? BLACK : LINE_GRAY),
-                        BorderFactory.createEmptyBorder(8, 14, 8, 14)));
+        button.setUI(new BasicButtonUI() {
+            @Override
+            public void paint(Graphics graphics, javax.swing.JComponent component) {
+                JButton current = (JButton) component;
+                var model = current.getModel();
+                Color background = model.isPressed() && model.isArmed()
+                        ? pressed
+                        : model.isRollover() ? hover : normal;
+                Graphics2D drawing = (Graphics2D) graphics.create();
+                drawing.setColor(background);
+                drawing.fillRect(0, 0, current.getWidth(), current.getHeight());
+                drawing.setColor(model.isRollover() ? MID_GRAY : (primary ? BLACK : LINE_GRAY));
+                drawing.drawRect(0, 0, current.getWidth() - 1, current.getHeight() - 1);
+                drawing.dispose();
+                current.setForeground(text);
+                super.paint(graphics, component);
             }
         });
+        button.setFont(LABEL_FONT);
+        button.setFocusPainted(false);
+        button.setRolloverEnabled(true);
+        button.setOpaque(false);
+        button.setContentAreaFilled(false);
+        button.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+        button.setPreferredSize(new Dimension(
+                Math.max(button.getPreferredSize().width + 8, 104), 40));
+        button.setForeground(text);
+        button.setBorder(BorderFactory.createEmptyBorder(8, 14, 8, 14));
+        button.getModel().addChangeListener(event -> button.repaint());
     }
 
     private void updateGradeOptions() {
@@ -625,21 +648,38 @@ public final class EnrollmentFrame extends JFrame {
         }
         JTextArea details = new JTextArea(formatEnrollment(enrollment), 18, 42);
         details.setEditable(false);
+        details.setFont(BODY_FONT);
+        details.setForeground(BLACK);
+        details.setBackground(WHITE);
+        details.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        details.setCaretPosition(0);
         int choice = JOptionPane.showOptionDialog(
                 this,
                 new JScrollPane(details),
-                "Guardar ficha para imprimir",
+                "Resumen de inscripción",
                 JOptionPane.DEFAULT_OPTION,
                 JOptionPane.INFORMATION_MESSAGE,
                 null,
-                new String[]{"Guardar PDF e imprimir", "Cerrar"},
+                new String[]{"Guardar como PDF", "Imprimir", "Cerrar"},
                 "Cerrar");
         if (choice == 0) {
-            savePdfAndOpen(enrollment);
+            saveEnrollmentAsPdf(enrollment);
+        } else if (choice == 1) {
+            java.awt.print.PrinterJob printJob = java.awt.print.PrinterJob.getPrinterJob();
+            printJob.setJobName("Ficha de inscripción - " + enrollment.enrollmentNumber());
+            printJob.setPrintable(details.getPrintable(null, null));
+            if (!printJob.printDialog()) {
+                return;
+            }
+            try {
+                printJob.print();
+            } catch (java.awt.print.PrinterException exception) {
+                showError("No se pudo imprimir la ficha: " + exception.getMessage());
+            }
         }
     }
 
-    private void savePdfAndOpen(Enrollment enrollment) {
+    private void saveEnrollmentAsPdf(Enrollment enrollment) {
         JFileChooser chooser = new JFileChooser();
         chooser.setDialogTitle("Guardar ficha de inscripción como PDF");
         chooser.setFileFilter(new FileNameExtensionFilter("Documento PDF (*.pdf)", "pdf"));
@@ -667,24 +707,10 @@ public final class EnrollmentFrame extends JFrame {
 
         try {
             EnrollmentPdf.save(enrollment, selectedFile.toPath());
+            showMessage("La ficha se guardó correctamente en:\n"
+                    + selectedFile.getAbsolutePath(), "PDF guardado");
         } catch (IOException exception) {
             showError("No se pudo guardar el PDF: " + exception.getMessage());
-            return;
-        }
-
-        if (!Desktop.isDesktopSupported()
-                || !Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
-            showMessage(
-                    "El PDF se guardó en:\n" + selectedFile.getAbsolutePath()
-                            + "\nÁbrelo manualmente para imprimirlo.",
-                    "PDF guardado");
-            return;
-        }
-        try {
-            Desktop.getDesktop().open(selectedFile);
-        } catch (IOException exception) {
-            showError("El PDF se guardó, pero no se pudo abrir automáticamente: "
-                    + selectedFile.getAbsolutePath() + "\n" + exception.getMessage());
         }
     }
 
